@@ -56,6 +56,11 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 
+  <!-- pdf-lib (Manipulation & Injection PDF) -->
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib/dist/pdf-lib.min.js"></script>
+  <!-- Modèle PDF officiel d'attestation vélo (Base64 offline) -->
+  <script src="assets/attestation-template.js" onerror="/* Optionnel si fetch utilisé */"></script>
+
   <!-- Supabase JS Client (PostgreSQL Cloud DB) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
@@ -882,7 +887,7 @@
           <h4 class="text-xs font-black uppercase mb-2 flex items-center gap-1.5">
             <span>👤</span> Informations Salarié (pour exports)
           </h4>
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Nom complet</label>
               <input type="text" id="prefUserName" placeholder="Ex: Jean Dupont" class="w-full bg-white border-2 border-pop-dark p-2 text-sm font-bold shadow-brutal-sm rounded-lg">
@@ -890,6 +895,10 @@
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Entreprise / Service</label>
               <input type="text" id="prefUserCompany" placeholder="Ex: IT & Tech" class="w-full bg-white border-2 border-pop-dark p-2 text-sm font-bold shadow-brutal-sm rounded-lg">
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Ville de signature</label>
+              <input type="text" id="prefUserCity" placeholder="Ex: Toulouse" class="w-full bg-white border-2 border-pop-dark p-2 text-sm font-bold shadow-brutal-sm rounded-lg">
             </div>
           </div>
         </div>
@@ -1125,20 +1134,28 @@
       </div>
 
       <!-- Export Buttons -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t-2 border-pop-dark">
-        <button onclick="generateExcelExport()" class="brutal-btn bg-pop-lime p-3 rounded-xl flex items-center gap-3 text-left">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t-2 border-pop-dark">
+        <button onclick="generateExcelExport()" class="brutal-btn bg-pop-lime hover:bg-lime-300 p-3 rounded-xl flex items-center gap-3 text-left">
           <span class="text-2xl">📗</span>
           <div>
-            <div class="font-black text-sm">Télécharger en Excel (.xlsx)</div>
-            <div class="text-[10px] font-bold text-slate-700">Feuille Trajets Vélo + Feuille Soldes Congés</div>
+            <div class="font-black text-sm">Tableur Excel (.xlsx)</div>
+            <div class="text-[10px] font-bold text-slate-700">Feuille Trajets Vélo + Soldes Congés</div>
           </div>
         </button>
 
-        <button onclick="generatePdfExport()" class="brutal-btn bg-pop-cyan p-3 rounded-xl flex items-center gap-3 text-left">
-          <span class="text-2xl">📄</span>
+        <button onclick="generateOfficialPdfExport()" class="brutal-btn bg-pop-yellow hover:bg-yellow-300 p-3 rounded-xl flex items-center gap-3 text-left">
+          <span class="text-2xl">🎖️</span>
           <div>
-            <div class="font-black text-sm">Télécharger en PDF (.pdf)</div>
-            <div class="text-[10px] font-bold text-slate-700">Attestation FMD avec HeatMap annuelle & synthèse mensuelle</div>
+            <div class="font-black text-sm">Attestation Officielle (.pdf)</div>
+            <div class="text-[10px] font-bold text-slate-700">Modèle Testia FMD 4 pages pré-rempli</div>
+          </div>
+        </button>
+
+        <button onclick="generatePdfExport()" class="brutal-btn bg-pop-cyan hover:bg-cyan-300 p-3 rounded-xl flex items-center gap-3 text-left">
+          <span class="text-2xl">📊</span>
+          <div>
+            <div class="font-black text-sm">Bilan Graphique (.pdf)</div>
+            <div class="text-[10px] font-bold text-slate-700">Synthèse annuelle avec HeatMap</div>
           </div>
         </button>
       </div>
@@ -1222,7 +1239,8 @@
         ancTotal: 2,
         bikeDailyKm: 14.0,
         userName: '',
-        userCompany: ''
+        userCompany: '',
+        userCity: 'Toulouse'
       };
     }
 
@@ -1797,6 +1815,7 @@
       document.getElementById('prefBikeDailyKm').value = appData.preferences.bikeDailyKm;
       document.getElementById('prefUserName').value = appData.preferences.userName || '';
       document.getElementById('prefUserCompany').value = appData.preferences.userCompany || '';
+      document.getElementById('prefUserCity').value = appData.preferences.userCity || 'Toulouse';
     }
 
     // --- Switch Views ---
@@ -2395,6 +2414,7 @@
       appData.preferences.bikeDailyKm = parseFloat(document.getElementById('prefBikeDailyKm').value) || 14.0;
       appData.preferences.userName = document.getElementById('prefUserName').value.trim();
       appData.preferences.userCompany = document.getElementById('prefUserCompany').value.trim();
+      appData.preferences.userCity = document.getElementById('prefUserCity').value.trim() || 'Toulouse';
 
       document.getElementById('badgeYearLabel').textContent = appData.preferences.year;
       document.getElementById('heatmapYearTitle').textContent = appData.preferences.year;
@@ -3050,6 +3070,204 @@
 
       doc.save(`Attestation_Velo_${year}.pdf`);
       showToast('Attestation PDF avec HeatMap générée !');
+    }
+
+    // --- EXPORT PDF OFFICIEL SUR MODÈLE TESTIA (AIRBUS COMPANY) ---
+    async function generateOfficialPdfExport() {
+      if (typeof PDFLib === 'undefined' && typeof window.PDFLib === 'undefined') {
+        alert("La bibliothèque d'injection PDF (pdf-lib) n'est pas encore disponible. Veuillez vérifier votre connexion ou réessayer.");
+        return;
+      }
+      const { PDFDocument, rgb, StandardFonts } = window.PDFLib || PDFLib;
+
+      const year = currentViewDate.getFullYear();
+      const userName = appData.preferences.userName || '';
+      const userCity = appData.preferences.userCity || 'Toulouse';
+      const todayStr = new Date().toLocaleDateString('fr-FR');
+
+      // 1. Récupération du buffer du template (Base64 ou fetch)
+      let templateBytes;
+      try {
+        if (window.ATTESTATION_PDF_BASE64) {
+          const binaryStr = atob(window.ATTESTATION_PDF_BASE64);
+          const len = binaryStr.length;
+          const bytes = new Uint8Array(len);
+          for (let i = 0; i < len; i++) {
+            bytes[i] = binaryStr.charCodeAt(i);
+          }
+          templateBytes = bytes.buffer;
+        } else {
+          const resp = await fetch('assets/attestation-template.pdf');
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          templateBytes = await resp.arrayBuffer();
+        }
+      } catch (err) {
+        console.error('Erreur chargement modèle PDF:', err);
+        alert("Impossible de charger le modèle d'attestation PDF officiel : " + err.message);
+        return;
+      }
+
+      // 2. Initialisation pdf-lib
+      const pdfDoc = await PDFDocument.load(templateBytes);
+      const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+      const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+      const pages = pdfDoc.getPages();
+      const H = 842; // Hauteur de page A4
+
+      // Configuration géométrique exacte des 12 tableaux mensuels
+      const monthLayout = [
+        // 0: Janvier (Page 1)
+        { page: 0, rows: [442.5, 458.3, 474.0, 489.8], totalY: 505.5, totalPage: 0 },
+        // 1: Février (Page 1)
+        { page: 0, rows: [583.5, 599.3, 615.0, 630.8], totalY: 646.5, totalPage: 0 },
+        // 2: Mars (Lignes 0-2 sur Page 1, Ligne 3 + Total sur Page 2)
+        {
+          customRows: [
+            { page: 0, y: 724.5 },
+            { page: 0, y: 740.3 },
+            { page: 0, y: 756.0 },
+            { page: 1, y: 78.8 }
+          ],
+          totalY: 94.5, totalPage: 1
+        },
+        // 3: Avril (Page 2)
+        { page: 1, rows: [172.5, 188.3, 204.0, 219.8], totalY: 235.5, totalPage: 1 },
+        // 4: Mai (Page 2)
+        { page: 1, rows: [313.5, 329.3, 345.0, 360.8], totalY: 376.5, totalPage: 1 },
+        // 5: Juin (Page 2)
+        { page: 1, rows: [454.5, 470.3, 486.0, 501.8], totalY: 517.5, totalPage: 1 },
+        // 6: Juillet (Page 2)
+        { page: 1, rows: [595.5, 611.3, 627.0, 642.8], totalY: 658.5, totalPage: 1 },
+        // 7: Août (Lignes 0-1 sur Page 2, Lignes 2-3 + Total sur Page 3)
+        {
+          customRows: [
+            { page: 1, y: 736.5 },
+            { page: 1, y: 752.3 },
+            { page: 2, y: 78.8 },
+            { page: 2, y: 94.5 }
+          ],
+          totalY: 110.3, totalPage: 2
+        },
+        // 8: Septembre (Page 3)
+        { page: 2, rows: [188.3, 204.0, 219.8, 235.5], totalY: 251.3, totalPage: 2 },
+        // 9: Octobre (Page 3)
+        { page: 2, rows: [329.3, 345.0, 360.8, 376.5], totalY: 392.3, totalPage: 2 },
+        // 10: Novembre (Page 3)
+        { page: 2, rows: [470.3, 486.0, 501.8, 517.5], totalY: 533.3, totalPage: 2 },
+        // 11: Décembre (Page 3)
+        { page: 2, rows: [611.3, 627.0, 642.8, 658.5], totalY: 674.3, totalPage: 2 }
+      ];
+
+      function drawCentered(page, text, x, y, width, f, size, color) {
+        const textWidth = f.widthOfTextAtSize(text, size);
+        const drawX = x + (width - textWidth) / 2;
+        page.drawText(text, { x: drawX, y, size, font: f, color });
+      }
+
+      // Page 1 : Nom et Prénom du salarié
+      if (userName) {
+        pages[0].drawText(userName, {
+          x: 100,
+          y: H - 234,
+          size: 11,
+          font: fontBold,
+          color: rgb(0.07, 0.09, 0.15)
+        });
+      }
+
+      let grandTotalTrips = 0;
+
+      // Parcours des 12 mois de l'année
+      for (let m = 0; m < 12; m++) {
+        const layout = monthLayout[m];
+        const monthPrefix = `${year}-${String(m + 1).padStart(2, '0')}-`;
+
+        // Récupérer et trier tous les jours avec trajet vélo pour ce mois
+        const bikeDaysKeys = Object.keys(appData.days || {})
+          .filter(k => k.startsWith(monthPrefix) && appData.days[k] && appData.days[k].velo)
+          .sort();
+
+        let monthTotalTrips = 0;
+
+        bikeDaysKeys.forEach((key, idx) => {
+          if (idx >= 24) return; // Capacité maximale de la grille : 24 cases (6 cols x 4 lignes)
+
+          const dayData = appData.days[key];
+          // 1 trajet simple si ALLER ou RETOUR seul, 2 trajets simples si AR complet
+          const tripsCount = (dayData.veloTrip === 'ALLER' || dayData.veloTrip === 'RETOUR') ? 1 : 2;
+          monthTotalTrips += tripsCount;
+
+          const rowIdx = Math.floor(idx / 6);
+          const colIdx = idx % 6;
+
+          let pIdx, skiaY;
+          if (layout.customRows) {
+            pIdx = layout.customRows[rowIdx].page;
+            skiaY = layout.customRows[rowIdx].y;
+          } else {
+            pIdx = layout.page;
+            skiaY = layout.rows[rowIdx];
+          }
+
+          const targetPage = pages[pIdx];
+          const yPdf = H - skiaY - 9.5;
+          const dateCellX = 22.2 + colIdx * 91.5;
+          const nbCellX = dateCellX + 45.75;
+          const cellW = 45.0;
+
+          const dayNum = key.split('-')[2];
+          const monthNum = key.split('-')[1];
+          const dateStr = `${dayNum}/${monthNum}`;
+
+          drawCentered(targetPage, dateStr, dateCellX, yPdf, cellW, font, 7.5, rgb(0.1, 0.1, 0.1));
+          drawCentered(targetPage, String(tripsCount), nbCellX, yPdf, cellW, fontBold, 8, rgb(0.05, 0.45, 0.15));
+        });
+
+        grandTotalTrips += monthTotalTrips;
+
+        // Inscription du total du mois
+        const totalPage = pages[layout.totalPage];
+        const totalYPdf = H - layout.totalY - 9.5;
+        totalPage.drawText(String(monthTotalTrips) + (monthTotalTrips > 1 ? ' trajets' : ' trajet'), {
+          x: 235,
+          y: totalYPdf,
+          size: 8.5,
+          font: fontBold,
+          color: rgb(0.07, 0.09, 0.15)
+        });
+      }
+
+      // Page 3 : Fait à [Ville] Le : [Date]
+      pages[2].drawText(userCity, {
+        x: 135,
+        y: 88,
+        size: 10,
+        font: fontBold,
+        color: rgb(0.07, 0.09, 0.15)
+      });
+      pages[2].drawText(todayStr, {
+        x: 100,
+        y: 70,
+        size: 10,
+        font: fontBold,
+        color: rgb(0.07, 0.09, 0.15)
+      });
+
+      // 4. Génération et téléchargement du PDF
+      const pdfBytes = await pdfDoc.save();
+      const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+      const safeUserName = (userName || 'Salarie').replace(/\s+/g, '_');
+      const fileName = `Attestation_FMD_Testia_${year}_${safeUserName}.pdf`;
+
+      const downloadAnchor = document.createElement('a');
+      downloadAnchor.href = URL.createObjectURL(blob);
+      downloadAnchor.download = fileName;
+      document.body.appendChild(downloadAnchor);
+      downloadAnchor.click();
+      downloadAnchor.remove();
+      setTimeout(() => URL.revokeObjectURL(downloadAnchor.href), 1500);
+
+      showToast(`Attestation officielle Testia (${year}) générée : ${grandTotalTrips} trajets simples déclarés`);
     }
 
     // --- BACKUP JSON ---
