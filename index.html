@@ -389,7 +389,7 @@
 
       <!-- Drawer Footer -->
       <div class="pt-3 border-t-2 border-pop-dark text-center">
-        <span class="sticker-badge bg-pop-cyan text-[10px]">Android APK v1.2</span>
+        <span class="sticker-badge bg-pop-cyan text-[10px]">Android APK v1.3</span>
         <p class="text-[9px] font-mono text-slate-500 mt-1">Glissez horizontalement pour changer de mois</p>
       </div>
     </aside>
@@ -1020,19 +1020,22 @@
 
         <!-- Option Vélo -->
         <div class="pt-2 border-t-2 border-pop-dark">
-          <div class="bg-pop-yellow/40 border-2 border-pop-dark p-3 rounded-xl">
-            <label class="flex items-center gap-2 font-black text-sm cursor-pointer">
+          <div id="modalVeloBox" class="bg-pop-yellow/40 border-2 border-pop-dark p-3 rounded-xl transition-all">
+            <label class="flex items-center gap-2 font-black text-sm cursor-pointer" id="editVeloLabel">
               <input type="checkbox" id="editVeloCheck" class="w-5 h-5 border-2 border-pop-dark rounded text-pop-dark">
               <span>🚲 Déplacement effectué à vélo ce jour</span>
             </label>
 
-            <div class="mt-2.5 pt-2 border-t border-pop-dark/30 flex items-center justify-between text-xs font-bold">
+            <div id="editVeloTripContainer" class="mt-2.5 pt-2 border-t border-pop-dark/30 flex items-center justify-between text-xs font-bold">
               <span>Trajet :</span>
               <select id="editVeloTripType" class="bg-white border-2 border-pop-dark rounded-lg px-2 py-1 text-xs font-bold">
                 <option value="AR">Aller-Retour complet</option>
                 <option value="ALLER">Aller simple (50% km)</option>
                 <option value="RETOUR">Retour simple (50% km)</option>
               </select>
+            </div>
+            <div id="editVeloDisabledMsg" class="hidden text-[11px] font-bold text-rose-600 mt-2 flex items-center gap-1">
+              <span>⚠️</span> Trajet vélo indisponible sur une journée complète de congé.
             </div>
           </div>
         </div>
@@ -1291,6 +1294,13 @@
       return { matin: type, aprem: type };
     }
 
+    // --- Vérifier si une journée est entièrement posée en congé ---
+    function isFullDayLeave(dayData) {
+      if (!dayData) return false;
+      const periods = getDayPeriods(dayData);
+      return periods.matin !== 'TRAVAILLE' && periods.aprem !== 'TRAVAILLE';
+    }
+
     // --- French public holidays ---
     function getFrenchHolidays(year) {
       const holidays = {};
@@ -1345,6 +1355,14 @@
             preferences: { ...defaultPreferences(), ...(parsed.preferences || {}) },
             days: parsed.days || {}
           };
+          // Assainissement : aucun jour en congé complet ne doit conserver de vélo
+          if (appData.days) {
+            Object.values(appData.days).forEach(day => {
+              if (day && day.velo && isFullDayLeave(day)) {
+                day.velo = false;
+              }
+            });
+          }
         } catch (e) {
           console.error('Error parsing stored app data:', e);
         }
@@ -1368,6 +1386,11 @@
       setupCalendarSwipeGestures();
       applyMobileModeState();
       lucide.createIcons();
+
+      // Écouteurs pour mettre à jour la disponibilité du vélo dans la modale d'édition
+      document.querySelectorAll('input[name="dayMatin"], input[name="dayAprem"]').forEach(radio => {
+        radio.addEventListener('change', updateModalVeloState);
+      });
 
       // Initialiser la connexion Supabase PostgreSQL et vérifier la session active
       await initDatabaseConnection();
@@ -1707,10 +1730,13 @@
         if (!daysErr && Array.isArray(daysRows)) {
           const cloudDays = {};
           daysRows.forEach(r => {
+            const m = r.matin || 'TRAVAILLE';
+            const a = r.aprem || 'TRAVAILLE';
+            const isFullLeave = (m !== 'TRAVAILLE' && a !== 'TRAVAILLE');
             cloudDays[r.day_date] = {
-              matin: r.matin || 'TRAVAILLE',
-              aprem: r.aprem || 'TRAVAILLE',
-              velo: Boolean(r.velo),
+              matin: m,
+              aprem: a,
+              velo: isFullLeave ? false : Boolean(r.velo),
               veloTrip: r.velo_trip || 'AR',
               note: r.note || ''
             };
@@ -1947,7 +1973,7 @@
             cell.style.backgroundColor = '#FFFFFF';
           }
 
-          if (dayData && dayData.velo) {
+          if (dayData && dayData.velo && !isFullDayLeave(dayData)) {
             totalBikeDays++;
             cell.innerHTML = '•';
             cell.style.boxShadow = 'inset 0 0 0 2px #FFE600';
@@ -1990,7 +2016,7 @@
         }
       }
 
-      if (dayData && dayData.velo) {
+      if (dayData && dayData.velo && !isFullDayLeave(dayData)) {
         text += `<br>🚲 Trajet Vélo (${dayData.veloTrip || 'AR'})`;
       }
       if (dayData && dayData.note) {
@@ -2067,7 +2093,7 @@
               ${d}
             </span>
             <div class="flex items-center gap-1">
-              ${dayData && dayData.velo ? `<span class="sticker-badge bg-pop-yellow">🚲</span>` : ''}
+              ${dayData && dayData.velo && !isFullDayLeave(dayData) ? `<span class="sticker-badge bg-pop-yellow">🚲</span>` : ''}
               ${isHoliday ? `<span class="sticker-badge bg-pop-pink text-white">🎉</span>` : ''}
             </div>
           </div>
@@ -2188,7 +2214,7 @@
           badges = `<span class="sticker-badge bg-white">TRAVAILLÉ</span>`;
         }
 
-        let veloBadge = item.velo ? `<span class="sticker-badge bg-pop-yellow">🚲 VÉLO (${item.veloTrip || 'AR'})</span>` : '';
+        let veloBadge = (item.velo && !isFullDayLeave(item)) ? `<span class="sticker-badge bg-pop-yellow">🚲 VÉLO (${item.veloTrip || 'AR'})</span>` : '';
 
         row.innerHTML = `
           <div class="flex items-center gap-3">
@@ -2257,47 +2283,67 @@
         delete appData.days[dateKey];
         showToast('Jour réinitialisé');
       } else if (tool === 'VELO_TOGGLE') {
+        if (!d.velo && isFullDayLeave(d)) {
+          showToast('❌ Vélo impossible : journée en congé complet', 2500);
+          return;
+        }
         d.velo = !d.velo;
         showToast(d.velo ? '🚲 Vélo activé !' : 'Vélo retiré');
       } else if (tool === 'CP_JOUR') {
+        const hadVelo = d.velo;
         d.matin = 'CP'; d.aprem = 'CP';
-        showToast('🌴 1j CP posé');
+        d.velo = false;
+        showToast(hadVelo ? '🌴 1j CP posé (vélo retiré)' : '🌴 1j CP posé');
       } else if (tool === 'CP_MATIN') {
         d.matin = (cur.matin === 'CP') ? 'TRAVAILLE' : 'CP';
         d.aprem = cur.aprem;
+        if (isFullDayLeave(d)) d.velo = false;
         showToast('🌅 ½ CP Matin basculé');
       } else if (tool === 'CP_APREM') {
         d.matin = cur.matin;
         d.aprem = (cur.aprem === 'CP') ? 'TRAVAILLE' : 'CP';
+        if (isFullDayLeave(d)) d.velo = false;
         showToast('🌇 ½ CP Aprem basculé');
       } else if (tool === 'RTT_JOUR') {
+        const hadVelo = d.velo;
         d.matin = 'RTT'; d.aprem = 'RTT';
-        showToast('⚡ 1j RTT posé');
+        d.velo = false;
+        showToast(hadVelo ? '⚡ 1j RTT posé (vélo retiré)' : '⚡ 1j RTT posé');
       } else if (tool === 'RTT_MATIN') {
         d.matin = (cur.matin === 'RTT') ? 'TRAVAILLE' : 'RTT';
         d.aprem = cur.aprem;
+        if (isFullDayLeave(d)) d.velo = false;
         showToast('🌅 ½ RTT Matin basculé');
       } else if (tool === 'RTT_APREM') {
         d.matin = cur.matin;
         d.aprem = (cur.aprem === 'RTT') ? 'TRAVAILLE' : 'RTT';
+        if (isFullDayLeave(d)) d.velo = false;
         showToast('🌇 ½ RTT Aprem basculé');
       } else if (tool === 'ANC_JOUR') {
+        const hadVelo = d.velo;
         d.matin = 'ANCIENNETE'; d.aprem = 'ANCIENNETE';
-        showToast('🎖️ 1j Ancienneté posé');
+        d.velo = false;
+        showToast(hadVelo ? '🎖️ 1j Ancienneté posé (vélo retiré)' : '🎖️ 1j Ancienneté posé');
       } else if (tool === 'ANC_MATIN') {
         d.matin = (cur.matin === 'ANCIENNETE') ? 'TRAVAILLE' : 'ANCIENNETE';
         d.aprem = cur.aprem;
+        if (isFullDayLeave(d)) d.velo = false;
         showToast('🌅 ½ Ancienneté Matin');
       } else if (tool === 'ANC_APREM') {
         d.matin = cur.matin;
         d.aprem = (cur.aprem === 'ANCIENNETE') ? 'TRAVAILLE' : 'ANCIENNETE';
+        if (isFullDayLeave(d)) d.velo = false;
         showToast('🌇 ½ Ancienneté Aprem');
       } else if (tool === 'SANS_SOLDE_JOUR') {
+        const hadVelo = d.velo;
         d.matin = 'SANS_SOLDE'; d.aprem = 'SANS_SOLDE';
-        showToast('⏳ Sans solde posé');
+        d.velo = false;
+        showToast(hadVelo ? '⏳ Sans solde posé (vélo retiré)' : '⏳ Sans solde posé');
       } else if (tool === 'MALADIE_JOUR') {
+        const hadVelo = d.velo;
         d.matin = 'MALADIE'; d.aprem = 'MALADIE';
-        showToast('🏥 Maladie posé');
+        d.velo = false;
+        showToast(hadVelo ? '🏥 Maladie posé (vélo retiré)' : '🏥 Maladie posé');
       }
 
       // Cleanup if entirely worked with no bike or note
@@ -2311,6 +2357,53 @@
     }
 
     // --- DAY MODAL OPERATIONS ---
+    function updateModalVeloState() {
+      const matinRadio = document.querySelector('input[name="dayMatin"]:checked');
+      const apremRadio = document.querySelector('input[name="dayAprem"]:checked');
+      const matinVal = matinRadio ? matinRadio.value : 'TRAVAILLE';
+      const apremVal = apremRadio ? apremRadio.value : 'TRAVAILLE';
+
+      const isFullLeave = (matinVal !== 'TRAVAILLE' && apremVal !== 'TRAVAILLE');
+
+      const checkEl = document.getElementById('editVeloCheck');
+      const tripEl = document.getElementById('editVeloTripType');
+      const tripContainer = document.getElementById('editVeloTripContainer');
+      const msgEl = document.getElementById('editVeloDisabledMsg');
+      const boxEl = document.getElementById('modalVeloBox');
+      const labelEl = document.getElementById('editVeloLabel');
+
+      if (isFullLeave) {
+        if (checkEl) {
+          checkEl.checked = false;
+          checkEl.disabled = true;
+        }
+        if (tripEl) tripEl.disabled = true;
+        if (tripContainer) tripContainer.classList.add('opacity-40');
+        if (labelEl) {
+          labelEl.classList.remove('cursor-pointer');
+          labelEl.classList.add('cursor-not-allowed', 'opacity-60');
+        }
+        if (boxEl) {
+          boxEl.classList.remove('bg-pop-yellow/40');
+          boxEl.classList.add('bg-slate-200/70');
+        }
+        if (msgEl) msgEl.classList.remove('hidden');
+      } else {
+        if (checkEl) checkEl.disabled = false;
+        if (tripEl) tripEl.disabled = false;
+        if (tripContainer) tripContainer.classList.remove('opacity-40');
+        if (labelEl) {
+          labelEl.classList.add('cursor-pointer');
+          labelEl.classList.remove('cursor-not-allowed', 'opacity-60');
+        }
+        if (boxEl) {
+          boxEl.classList.add('bg-pop-yellow/40');
+          boxEl.classList.remove('bg-slate-200/70');
+        }
+        if (msgEl) msgEl.classList.add('hidden');
+      }
+    }
+
     function openDayModal(dateKey) {
       document.getElementById('editDateKey').value = dateKey;
       const dObj = new Date(dateKey + 'T00:00:00');
@@ -2338,6 +2431,8 @@
       document.getElementById('editVeloTripType').value = (dayData && dayData.veloTrip) || 'AR';
       document.getElementById('editDayNote').value = (dayData && dayData.note) || '';
 
+      updateModalVeloState();
+
       document.getElementById('modalDayEdit').classList.remove('hidden');
     }
 
@@ -2348,6 +2443,7 @@
       document.querySelectorAll('input[name="dayAprem"]').forEach(r => {
         r.checked = (r.value === apremVal);
       });
+      updateModalVeloState();
     }
 
     function closeDayModal() {
@@ -2361,7 +2457,8 @@
 
       const matin = document.querySelector('input[name="dayMatin"]:checked').value;
       const aprem = document.querySelector('input[name="dayAprem"]:checked').value;
-      const isVelo = document.getElementById('editVeloCheck').checked;
+      const isFullLeave = (matin !== 'TRAVAILLE' && aprem !== 'TRAVAILLE');
+      const isVelo = isFullLeave ? false : document.getElementById('editVeloCheck').checked;
       const veloTrip = document.getElementById('editVeloTripType').value;
       const note = document.getElementById('editDayNote').value.trim();
 
@@ -2452,7 +2549,7 @@
           else if (periods.aprem === 'SANS_SOLDE') sansSoldeCount += 0.5;
           else if (periods.aprem === 'MALADIE') maladieCount += 0.5;
 
-          if (day.velo) {
+          if (day.velo && !isFullDayLeave(day)) {
             totalBikeDays += 1;
             const factor = day.veloTrip === 'ALLER' || day.veloTrip === 'RETOUR' ? 0.5 : 1.0;
             totalBikeKm += dailyKm * factor;
@@ -2498,7 +2595,7 @@
       let currentMonthBikeDays = 0;
       const curMonthPrefix = `${currentViewDate.getFullYear()}-${String(currentViewDate.getMonth() + 1).padStart(2, '0')}`;
       for (const [dateStr, day] of Object.entries(appData.days)) {
-        if (dateStr.startsWith(curMonthPrefix) && day.velo) {
+        if (dateStr.startsWith(curMonthPrefix) && day.velo && !isFullDayLeave(day)) {
           currentMonthBikeDays += 1;
         }
       }
@@ -2544,7 +2641,7 @@
         bikeDays = 0;
         const curMonthPrefix = `${currentViewDate.getFullYear()}-${String(currentViewDate.getMonth() + 1).padStart(2, '0')}`;
         for (const [dateStr, day] of Object.entries(appData.days)) {
-          if (dateStr.startsWith(curMonthPrefix) && day.velo) {
+          if (dateStr.startsWith(curMonthPrefix) && day.velo && !isFullDayLeave(day)) {
             bikeDays += 1;
           }
         }
@@ -2599,7 +2696,7 @@
 
       for (const dStr of sortedDates) {
         const item = appData.days[dStr];
-        if (!item.velo) continue;
+        if (!item.velo || isFullDayLeave(item)) continue;
 
         if (scope === 'CURRENT_MONTH' && !dStr.startsWith(monthPrefix)) continue;
         if (scope === 'ALL' && !dStr.startsWith(String(year))) continue;
@@ -2714,7 +2811,7 @@
       for (const dStr of sortedDates) {
         if (!dStr.startsWith(yearStr)) continue;
         const item = appData.days[dStr];
-        if (!item || !item.velo) continue;
+        if (!item || !item.velo || isFullDayLeave(item)) continue;
 
         const dObj = new Date(dStr + 'T00:00:00');
         const factor = (item.veloTrip === 'ALLER' || item.veloTrip === 'RETOUR') ? 0.5 : 1.0;
@@ -3184,7 +3281,7 @@
 
         // Récupérer et trier tous les jours avec trajet vélo pour ce mois
         const bikeDaysKeys = Object.keys(appData.days || {})
-          .filter(k => k.startsWith(monthPrefix) && appData.days[k] && appData.days[k].velo)
+          .filter(k => k.startsWith(monthPrefix) && appData.days[k] && appData.days[k].velo && !isFullDayLeave(appData.days[k]))
           .sort();
 
         let monthTotalTrips = 0;
@@ -3414,6 +3511,10 @@
       const cur = getDayPeriods(d);
 
       if (activeMobileTool === 'VELO') {
+        if (!d.velo && isFullDayLeave(d)) {
+          showToast('❌ Vélo impossible : journée en congé complet', 2500);
+          return;
+        }
         d.velo = !d.velo;
         showToast(d.velo ? '🚲 Trajet Vélo ajouté' : 'Vélo retiré');
       } else if (activeMobileTool === 'CP') {
@@ -3422,9 +3523,11 @@
           d.aprem = 'TRAVAILLE';
           showToast('CP retiré');
         } else {
+          const hadVelo = d.velo;
           d.matin = 'CP';
           d.aprem = 'CP';
-          showToast('🌴 1j CP posé');
+          d.velo = false;
+          showToast(hadVelo ? '🌴 1j CP posé (vélo retiré)' : '🌴 1j CP posé');
         }
       } else if (activeMobileTool === 'RTT') {
         if (cur.matin === 'RTT' && cur.aprem === 'RTT') {
@@ -3432,9 +3535,11 @@
           d.aprem = 'TRAVAILLE';
           showToast('RTT retiré');
         } else {
+          const hadVelo = d.velo;
           d.matin = 'RTT';
           d.aprem = 'RTT';
-          showToast('⚡ 1j RTT posé');
+          d.velo = false;
+          showToast(hadVelo ? '⚡ 1j RTT posé (vélo retiré)' : '⚡ 1j RTT posé');
         }
       } else if (activeMobileTool === 'CLEAR') {
         delete appData.days[dateKey];
@@ -3514,7 +3619,7 @@
               ${d}
             </span>
             <div class="flex items-center gap-0.5">
-              ${dayData && dayData.velo ? `<span class="text-[12px] leading-none" title="Vélo">🚲</span>` : ''}
+              ${dayData && dayData.velo && !isFullDayLeave(dayData) ? `<span class="text-[12px] leading-none" title="Vélo">🚲</span>` : ''}
               ${isHoliday ? `<span class="text-[10px] leading-none text-rose-600" title="${isHoliday}">🎉</span>` : ''}
             </div>
           </div>
