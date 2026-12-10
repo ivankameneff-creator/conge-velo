@@ -238,7 +238,7 @@
     <div class="flex items-center justify-around bg-white/95 border-2 border-pop-dark rounded-xl px-2 py-1 my-1 shadow-brutal-sm text-[11px] font-bold flex-shrink-0">
       <div class="flex items-center gap-1">
         <span class="w-2.5 h-2.5 rounded-full bg-pop-cyan border border-pop-dark inline-block"></span>
-        <span>CP: <strong id="mobileKpiCp">0</strong>j</span>
+        <span><span id="mobileKpiYear">2026</span> CP: <strong id="mobileKpiCp">0</strong>j</span>
       </div>
       <div class="h-3 w-[1.5px] bg-pop-dark/30"></div>
       <div class="flex items-center gap-1">
@@ -389,7 +389,7 @@
 
       <!-- Drawer Footer -->
       <div class="pt-3 border-t-2 border-pop-dark text-center">
-        <span class="sticker-badge bg-pop-cyan text-[10px]">Android APK v1.3</span>
+        <span class="sticker-badge bg-pop-cyan text-[10px]">Android APK v1.4</span>
         <p class="text-[9px] font-mono text-slate-500 mt-1">Glissez horizontalement pour changer de mois</p>
       </div>
     </aside>
@@ -560,7 +560,10 @@
       <div class="bg-pop-cyan brutal-box rounded-2xl p-3.5 flex flex-col justify-between">
         <div class="flex items-center justify-between">
           <span class="sticker-badge bg-white">CONGÉS PAYÉS</span>
-          <span class="text-lg">🌴</span>
+          <span class="flex items-center gap-1.5">
+            <span id="kpiYearLabel" class="text-[10px] font-black bg-pop-dark text-white px-1.5 py-0.5 rounded-md">2026</span>
+            <span class="text-lg">🌴</span>
+          </span>
         </div>
         <div class="my-3">
           <div class="text-3xl sm:text-4xl font-black text-pop-dark">
@@ -854,20 +857,21 @@
         
         <div>
           <label class="block text-xs font-black uppercase mb-1">Année de référence</label>
-          <input type="number" id="prefYear" class="w-full bg-white border-2 border-pop-dark p-2 text-sm font-bold shadow-brutal-sm rounded-lg" value="2026" min="2020" max="2035">
+          <input type="number" id="prefYear" oninput="syncQuotaFieldsForYear()" class="w-full bg-white border-2 border-pop-dark p-2 text-sm font-bold shadow-brutal-sm rounded-lg" value="2026" min="2020" max="2035">
+          <span class="text-[10px] text-slate-500">Les soldes sont remis à zéro chaque année : les quotas ci-dessous s'appliquent à l'année choisie.</span>
         </div>
 
         <div class="grid grid-cols-3 gap-3">
           <div>
-            <label class="block text-xs font-black uppercase text-pop-dark mb-1">Total CP</label>
+            <label class="block text-xs font-black uppercase text-pop-dark mb-1">Quota CP annuel</label>
             <input type="number" step="0.5" id="prefCpTotal" class="w-full bg-pop-cyan/20 border-2 border-pop-dark p-2 text-sm font-bold shadow-brutal-sm rounded-lg" value="25" required>
           </div>
           <div>
-            <label class="block text-xs font-black uppercase text-pop-dark mb-1">Total RTT</label>
+            <label class="block text-xs font-black uppercase text-pop-dark mb-1">Quota RTT annuel</label>
             <input type="number" step="0.5" id="prefRttTotal" class="w-full bg-pop-lime/20 border-2 border-pop-dark p-2 text-sm font-bold shadow-brutal-sm rounded-lg" value="10" required>
           </div>
           <div>
-            <label class="block text-xs font-black uppercase text-pop-dark mb-1">Ancienneté</label>
+            <label class="block text-xs font-black uppercase text-pop-dark mb-1">Quota anc. annuel</label>
             <input type="number" step="0.5" id="prefAncTotal" class="w-full bg-pop-purple/20 border-2 border-pop-dark p-2 text-sm font-bold shadow-brutal-sm rounded-lg" value="2" required>
           </div>
         </div>
@@ -1240,10 +1244,45 @@
         cpTotal: 25,
         rttTotal: 10,
         ancTotal: 2,
+        yearlyQuotas: {},
         bikeDailyKm: 14.0,
         userName: '',
         userCompany: '',
         userCity: 'Toulouse'
+      };
+    }
+
+    // --- Soldes annuels : quotas par année, remis à zéro à chaque changement d'année ---
+    // Les jours étant indexés par date (YYYY-MM-DD) et comptés uniquement pour l'année
+    // de référence, le solde repart automatiquement de zéro le 1er janvier.
+    function ensureYearlyQuotas() {
+      const prefs = appData.preferences;
+      if (!prefs.yearlyQuotas || typeof prefs.yearlyQuotas !== 'object') {
+        prefs.yearlyQuotas = {};
+      }
+      const year = Number(prefs.year) || new Date().getFullYear();
+      if (!prefs.yearlyQuotas[year]) {
+        prefs.yearlyQuotas[year] = {
+          cp: prefs.cpTotal !== undefined ? Number(prefs.cpTotal) : 25,
+          rtt: prefs.rttTotal !== undefined ? Number(prefs.rttTotal) : 10,
+          anc: prefs.ancTotal !== undefined ? Number(prefs.ancTotal) : 2
+        };
+      }
+    }
+
+    function getQuotasForYear(year) {
+      const yq = (appData.preferences && appData.preferences.yearlyQuotas) || {};
+      const y = Number(year);
+      if (yq[y]) return yq[y];
+      // Une année sans quotas définis hérite de l'année précédente la plus proche
+      const prev = Object.keys(yq).map(Number).filter(k => k < y).sort((a, b) => b - a)[0];
+      if (prev !== undefined && yq[prev]) return yq[prev];
+      // Repli sur les champs historiques / valeurs par défaut
+      const prefs = appData.preferences || {};
+      return {
+        cp: prefs.cpTotal !== undefined ? Number(prefs.cpTotal) : 25,
+        rtt: prefs.rttTotal !== undefined ? Number(prefs.rttTotal) : 10,
+        anc: prefs.ancTotal !== undefined ? Number(prefs.ancTotal) : 2
       };
     }
 
@@ -1372,6 +1411,7 @@
           days: {}
         };
       }
+      ensureYearlyQuotas();
     }
 
     async function initApp() {
@@ -1719,6 +1759,7 @@
 
         if (!configErr && configRow && configRow.preferences) {
           appData.preferences = { ...appData.preferences, ...configRow.preferences };
+          ensureYearlyQuotas();
         }
 
         // 2. Days isolés par user_id
@@ -1835,13 +1876,21 @@
 
     function syncPreferencesFields() {
       document.getElementById('prefYear').value = appData.preferences.year || 2026;
-      document.getElementById('prefCpTotal').value = appData.preferences.cpTotal;
-      document.getElementById('prefRttTotal').value = appData.preferences.rttTotal;
-      document.getElementById('prefAncTotal').value = appData.preferences.ancTotal;
+      syncQuotaFieldsForYear();
       document.getElementById('prefBikeDailyKm').value = appData.preferences.bikeDailyKm;
       document.getElementById('prefUserName').value = appData.preferences.userName || '';
       document.getElementById('prefUserCompany').value = appData.preferences.userCompany || '';
       document.getElementById('prefUserCity').value = appData.preferences.userCity || 'Toulouse';
+    }
+
+    // Remplit les champs de quotas avec ceux de l'année actuellement saisie
+    function syncQuotaFieldsForYear() {
+      const y = parseInt(document.getElementById('prefYear').value, 10);
+      if (!y) return;
+      const q = getQuotasForYear(y);
+      document.getElementById('prefCpTotal').value = q.cp;
+      document.getElementById('prefRttTotal').value = q.rtt;
+      document.getElementById('prefAncTotal').value = q.anc;
     }
 
     // --- Switch Views ---
@@ -2505,9 +2554,17 @@
     function savePreferences(event) {
       event.preventDefault();
       appData.preferences.year = parseInt(document.getElementById('prefYear').value, 10) || 2026;
-      appData.preferences.cpTotal = parseFloat(document.getElementById('prefCpTotal').value) || 0;
-      appData.preferences.rttTotal = parseFloat(document.getElementById('prefRttTotal').value) || 0;
-      appData.preferences.ancTotal = parseFloat(document.getElementById('prefAncTotal').value) || 0;
+      // Quotas annuels : enregistrés pour l'année de référence choisie
+      const quotas = {
+        cp: parseFloat(document.getElementById('prefCpTotal').value) || 0,
+        rtt: parseFloat(document.getElementById('prefRttTotal').value) || 0,
+        anc: parseFloat(document.getElementById('prefAncTotal').value) || 0
+      };
+      appData.preferences.yearlyQuotas = { ...(appData.preferences.yearlyQuotas || {}), [appData.preferences.year]: quotas };
+      // Champs historiques maintenus en synchro avec l'année de référence (compatibilité)
+      appData.preferences.cpTotal = quotas.cp;
+      appData.preferences.rttTotal = quotas.rtt;
+      appData.preferences.ancTotal = quotas.anc;
       appData.preferences.bikeDailyKm = parseFloat(document.getElementById('prefBikeDailyKm').value) || 14.0;
       appData.preferences.userName = document.getElementById('prefUserName').value.trim();
       appData.preferences.userCompany = document.getElementById('prefUserCompany').value.trim();
@@ -2525,7 +2582,10 @@
 
     // --- KPI CALCULATIONS (WITH EXACT 0.5 INCREMENTS) ---
     function updateKpis() {
-      const year = Number(appData.preferences.year) || 2026;
+      // Soldes affichés = année du mois actuellement affiché dans le calendrier :
+      // au changement d'année (ex. déc. 2026 -> janv. 2027), les restants sont
+      // recalculés avec les quotas et les jours posés de la nouvelle année.
+      const year = currentViewDate.getFullYear();
       let cpCount = 0, rttCount = 0, ancCount = 0, sansSoldeCount = 0, maladieCount = 0;
       let totalBikeDays = 0, totalBikeKm = 0;
 
@@ -2557,8 +2617,15 @@
         }
       }
 
+      // Quotas annuels de l'année affichée (remis à zéro chaque année)
+      const quotas = getQuotasForYear(year);
+      const yearLabel = document.getElementById('kpiYearLabel');
+      if (yearLabel) yearLabel.textContent = year;
+      const mobYearLabel = document.getElementById('mobileKpiYear');
+      if (mobYearLabel) mobYearLabel.textContent = year;
+
       // CP
-      const cpTotal = Number(appData.preferences.cpTotal) || 0;
+      const cpTotal = Number(quotas.cp) || 0;
       const cpRemaining = Math.max(0, cpTotal - cpCount);
       document.getElementById('kpiCpRemaining').textContent = cpRemaining % 1 === 0 ? cpRemaining : cpRemaining.toFixed(1);
       document.getElementById('kpiCpTaken').textContent = cpCount % 1 === 0 ? cpCount : cpCount.toFixed(1);
@@ -2566,7 +2633,7 @@
       document.getElementById('barCp').style.width = `${Math.min(100, (cpCount / (cpTotal || 1)) * 100)}%`;
 
       // RTT
-      const rttTotal = Number(appData.preferences.rttTotal) || 0;
+      const rttTotal = Number(quotas.rtt) || 0;
       const rttRemaining = Math.max(0, rttTotal - rttCount);
       document.getElementById('kpiRttRemaining').textContent = rttRemaining % 1 === 0 ? rttRemaining : rttRemaining.toFixed(1);
       document.getElementById('kpiRttTaken').textContent = rttCount % 1 === 0 ? rttCount : rttCount.toFixed(1);
@@ -2574,7 +2641,7 @@
       document.getElementById('barRtt').style.width = `${Math.min(100, (rttCount / (rttTotal || 1)) * 100)}%`;
 
       // Ancienneté
-      const ancTotal = Number(appData.preferences.ancTotal) || 0;
+      const ancTotal = Number(quotas.anc) || 0;
       const ancRemaining = Math.max(0, ancTotal - ancCount);
       document.getElementById('kpiAncRemaining').textContent = ancRemaining % 1 === 0 ? ancRemaining : ancRemaining.toFixed(1);
       document.getElementById('kpiAncTaken').textContent = ancCount % 1 === 0 ? ancCount : ancCount.toFixed(1);
@@ -2754,6 +2821,8 @@
       const bikeList = getFilteredBikeDays();
       const scope = document.getElementById('exportFilterScope').value;
       const year = currentViewDate.getFullYear();
+      // Soldes affichés = quotas de l'année du mois affiché (comme updateKpis)
+      const quotas = getQuotasForYear(year);
       const monthLabel = MONTH_NAMES[currentViewDate.getMonth()];
       const userName = appData.preferences.userName || 'Salarié';
 
@@ -2791,9 +2860,9 @@
         [`Salarié : ${userName}`, `Année : ${year}`],
         [],
         ["Type de Congé", "Acquis", "Posés (jours)", "Solde Restant (jours)"],
-        ["Congés Payés (CP)", appData.preferences.cpTotal, document.getElementById('kpiCpTaken').textContent, document.getElementById('kpiCpRemaining').textContent],
-        ["RTT", appData.preferences.rttTotal, document.getElementById('kpiRttTaken').textContent, document.getElementById('kpiRttRemaining').textContent],
-        ["Congés Ancienneté", appData.preferences.ancTotal, document.getElementById('kpiAncTaken').textContent, document.getElementById('kpiAncRemaining').textContent]
+        ["Congés Payés (CP)", quotas.cp, document.getElementById('kpiCpTaken').textContent, document.getElementById('kpiCpRemaining').textContent],
+        ["RTT", quotas.rtt, document.getElementById('kpiRttTaken').textContent, document.getElementById('kpiRttRemaining').textContent],
+        ["Congés Ancienneté", quotas.anc, document.getElementById('kpiAncTaken').textContent, document.getElementById('kpiAncRemaining').textContent]
       ];
       const wsLeave = XLSX.utils.aoa_to_sheet(leaveData);
       XLSX.utils.book_append_sheet(wb, wsLeave, "Soldes Congés");
@@ -3393,6 +3462,7 @@
           const imported = JSON.parse(e.target.result);
           if (imported.preferences && imported.days) {
             appData = imported;
+            ensureYearlyQuotas();
             saveAppData();
             syncPreferencesFields();
             renderAllViews();
