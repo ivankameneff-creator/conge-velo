@@ -1434,10 +1434,119 @@
 
       // Initialiser la connexion Supabase PostgreSQL et vérifier la session active
       await initDatabaseConnection();
+      if (!isCloudConfigured()) await refreshFromWidget();
+    }
+
+    // --- WIDGET ANDROID « JOURS À VÉLO » ---
+    // Le widget garde une copie du calendrier et une file d'appuis ; l'appli reste seule à écrire en base.
+    const WIDGET_RECENT_MS = 60000;
+    let recentWidgetDays = {};
+
+    function getVeloWidget() {
+      return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.VeloWidget) || null;
+    }
+
+    function isCloudConfigured() {
+      const cfg = getSavedDatabaseConfig();
+      return Boolean(cfg.url && cfg.anonKey);
+    }
+
+    // null : base configurée mais session absente, on ne touche pas au widget
+    function getWidgetUserKey() {
+      if (currentUser) return currentUser.id;
+      return isCloudConfigured() ? null : 'local';
+    }
+
+    async function publishVeloWidget() {
+      const widget = getVeloWidget();
+      const user = getWidgetUserKey();
+      if (!widget || !user) return;
+      const now = new Date();
+      const first = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const from = `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}-01`;
+      const keys = Object.keys(appData.days || {}).filter(k => k >= from);
+      try {
+        await widget.publish({
+          user,
+          days: keys.filter(k => appData.days[k] && appData.days[k].velo && !isFullDayLeave(appData.days[k])),
+          leave: keys.filter(k => isFullDayLeave(appData.days[k]))
+        });
+      } catch (err) {
+        console.warn('Widget publish failed:', err);
+      }
+    }
+
+    function setWidgetDay(date, velo) {
+      const day = appData.days[date] || { matin: 'TRAVAILLE', aprem: 'TRAVAILLE', velo: false, veloTrip: 'AR', note: '' };
+      if (velo && isFullDayLeave(day)) return;
+      day.velo = velo;
+      appData.days[date] = day;
+      const periods = getDayPeriods(day);
+      if (periods.matin === 'TRAVAILLE' && periods.aprem === 'TRAVAILLE' && !day.velo && !day.note) {
+        delete appData.days[date];
+      }
+    }
+
+    // Reprend les appuis du widget. Un appui n'est effacé de la file qu'une fois enregistré.
+    async function drainVeloWidget(canSync) {
+      const widget = getVeloWidget();
+      const user = getWidgetUserKey();
+      if (!widget || !user) return;
+      try {
+        // Une lecture Cloud lancée juste avant l'envoi peut revenir sans ces journées
+        for (const [date, item] of Object.entries(recentWidgetDays)) {
+          if (item.user === user && Date.now() - item.at < WIDGET_RECENT_MS) setWidgetDay(date, item.velo);
+          else delete recentWidgetDays[date];
+        }
+        const { days } = await widget.getPending({ user });
+        for (const [date, velo] of Object.entries(days || {})) {
+          setWidgetDay(date, velo);
+          recentWidgetDays[date] = { user, velo, at: Date.now() };
+          const saved = user === 'local' || (canSync && await syncDayToCloud(date, appData.days[date]));
+          if (user === 'local') localStorage.setItem(getAppStorageKey(), JSON.stringify(appData));
+          if (saved) await widget.ack({ user, date, velo });
+        }
+      } catch (err) {
+        console.warn('Widget sync failed:', err);
+      }
+    }
+
+    async function refreshFromWidget() {
+      const widget = getVeloWidget();
+      const user = getWidgetUserKey();
+      if (!widget || !user) return;
+      try {
+        const { days } = await widget.getPending({ user });
+        if (Object.keys(days || {}).length > 0) {
+          if (user === 'local') {
+            await drainVeloWidget(true);
+            renderAllViews();
+            updateKpis();
+          } else {
+            await pullAllFromDatabase(false);
+          }
+        }
+      } catch (err) {
+        console.warn('Widget refresh failed:', err);
+      }
+      await publishVeloWidget();
+    }
+
+    function clearVeloWidget() {
+      const widget = getVeloWidget();
+      recentWidgetDays = {};
+      if (widget) widget.clear().catch(err => console.warn('Widget clear failed:', err));
     }
 
     function saveAppData(changedDate = null) {
       localStorage.setItem(getAppStorageKey(), JSON.stringify(appData));
+      if (changedDate && getVeloWidget() && getWidgetUserKey()) {
+        // Une modification faite dans l'appli remplace l'appui du widget pour ce jour
+        delete recentWidgetDays[changedDate];
+        getVeloWidget().ack({ user: getWidgetUserKey(), date: changedDate })
+          .catch(err => console.warn('Widget ack failed:', err));
+      }
+      publishVeloWidget();
       if (isDbConnected && supabaseClient && currentUser) {
         if (changedDate) {
           syncDayToCloud(changedDate, appData.days[changedDate]);
@@ -1565,6 +1674,7 @@
         await supabaseClient.auth.signOut();
       }
       currentUser = null;
+      clearVeloWidget();
       loadLocalUserData();
       renderAllViews();
       updateKpis();
@@ -1716,6 +1826,7 @@
           } else {
             currentUser = null;
             updateAuthUi();
+            if (event === 'SIGNED_OUT') clearVeloWidget();
           }
         });
 
@@ -1787,6 +1898,10 @@
           }
         }
 
+        // 3. Journées notées depuis le widget Android
+        await drainVeloWidget(!daysErr);
+        publishVeloWidget();
+
         localStorage.setItem(getAppStorageKey(), JSON.stringify(appData));
         syncPreferencesFields();
         renderAllViews();
@@ -1839,13 +1954,14 @@
     }
 
     async function syncDayToCloud(dateStr, dayData) {
-      if (!isDbConnected || !supabaseClient || !currentUser) return;
+      if (!isDbConnected || !supabaseClient || !currentUser) return false;
 
       try {
         if (!dayData || (dayData.matin === 'TRAVAILLE' && dayData.aprem === 'TRAVAILLE' && !dayData.velo && !dayData.note)) {
-          await supabaseClient.from('zenleave_days').delete().eq('user_id', currentUser.id).eq('day_date', dateStr);
+          const { error } = await supabaseClient.from('zenleave_days').delete().eq('user_id', currentUser.id).eq('day_date', dateStr);
+          if (error) throw error;
         } else {
-          await supabaseClient.from('zenleave_days').upsert({
+          const { error } = await supabaseClient.from('zenleave_days').upsert({
             user_id: currentUser.id,
             day_date: dateStr,
             matin: dayData.matin || 'TRAVAILLE',
@@ -1855,9 +1971,12 @@
             note: dayData.note || '',
             updated_at: new Date().toISOString()
           }, { onConflict: 'user_id,day_date' });
+          if (error) throw error;
         }
+        return true;
       } catch (err) {
         console.warn('Sync day failed:', err);
+        return false;
       }
     }
 
@@ -3826,6 +3945,9 @@
             window.Capacitor.Plugins.App.exitApp();
           }
         });
+
+        // Retour dans l'appli : reprendre les journées notées depuis le widget
+        window.Capacitor.Plugins.App.addListener('resume', () => { refreshFromWidget(); });
       }
     }
 

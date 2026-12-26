@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_card"
+    android:orientation="vertical"
+    android:padding="12dp"
+    tools:ignore="HardcodedText">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/widget_month"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="🚲 À vélo"
+                android:textColor="#444444"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/widget_count"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="12 jours"
+                android:textColor="#111111"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/widget_week"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/widget_d1"
+                style="@style/WidgetDay"
+                android:text="L" />
+
+            <TextView
+                android:id="@+id/widget_d2"
+                style="@style/WidgetDay"
+                android:text="M" />
+
+            <TextView
+                android:id="@+id/widget_d3"
+                style="@style/WidgetDay"
+                android:text="M" />
+
+            <TextView
+                android:id="@+id/widget_d4"
+                style="@style/WidgetDay"
+                android:text="J" />
+
+            <TextView
+                android:id="@+id/widget_d5"
+                style="@style/WidgetDay"
+                android:text="V" />
+
+            <TextView
+                android:id="@+id/widget_d6"
+                style="@style/WidgetDay"
+                android:text="S" />
+
+            <TextView
+                android:id="@+id/widget_d7"
+                style="@style/WidgetDay"
+                android:text="D" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_button"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/widget_button_on"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:paddingHorizontal="6dp"
+        android:text="@string/widget_add"
+        android:textColor="#111111"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+</LinearLayout>

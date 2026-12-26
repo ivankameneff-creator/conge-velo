@@ -4,4 +4,17 @@
     <string name="title_activity_main">Congés &amp; Vélo</string>
     <string name="package_name">fr.zenleave.congevelo</string>
     <string name="custom_url_scheme">fr.zenleave.congevelo</string>
+
+    <string name="widget_name">Jours à vélo</string>
+    <string name="widget_description">Note la journée à vélo et compte celles du mois.</string>
+    <string name="widget_month">🚲 À vélo en %1$s</string>
+    <string name="widget_day">%1$d jour</string>
+    <string name="widget_days">%1$d jours</string>
+    <string name="widget_add">+ Aujourd\'hui</string>
+    <string name="widget_undo">✓ Noté · Annuler</string>
+    <string name="widget_leave">En congé</string>
+    <string name="widget_connect">À relier</string>
+    <string name="widget_open">Ouvrir l\'appli</string>
+    <string name="widget_day_on">%1$s, à vélo</string>
+    <string name="widget_day_off">%1$s, pas à vélo</string>
 </resources>

@@ -39,6 +39,12 @@ Cliquez sur n'importe quelle case de la Heatmap ou du Calendrier pour basculer l
 
 ---
 
+## 📲 Widget Android « Jours à vélo »
+- **Sur l'écran d'accueil** : compteur du mois, semaine en cours (en format large) et bouton « + Aujourd'hui » / « Annuler ».
+- **Synchronisation** : l'appui est gardé sur le téléphone, puis enregistré dans la base à la prochaine ouverture de l'appli. Le widget ne contient ni mot de passe ni jeton.
+
+---
+
 ## 🐘 Base de Données Cloud (PostgreSQL / Supabase)
 
 L'application intègre une architecture **hybride Cloud / Offline-First** :
